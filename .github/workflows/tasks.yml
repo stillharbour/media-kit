@@ -1,0 +1,64 @@
+name: Tasks
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      samples:
+        type: boolean
+        default: false
+      drafts:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  models: read
+
+concurrency:
+  group: tasks
+  cancel-in-progress: false
+
+jobs:
+  tasks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests PyYAML json-repair
+      - name: Files
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: git clone -q --depth 1 --branch main "https://x-access-token:${DATA_TOKEN}@github.com/${DATA_REPO}.git" "$RUNNER_TEMP/files"
+      - name: Run
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          YT_OAUTH: ${{ secrets.YT_OAUTH }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_PRO_API_KEY: ${{ secrets.GEMINI_PRO_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SAMPLES: ${{ inputs.samples }}
+          DRAFTS: ${{ inputs.drafts }}
+        run: |
+          export DATA_DIR="$RUNNER_TEMP/files"
+          ARGS=(); if [ "$SAMPLES" = "true" ]; then ARGS=(--samples); elif [ "$DRAFTS" = "true" ]; then ARGS=(--drafts); fi
+          RESULT=0
+          timeout 1200 python -m src.comments "${ARGS[@]}" > "$RUNNER_TEMP/run.log" 2>&1 || RESULT=$?
+          export RESULT
+          # the messages are kept only when something went wrong or this was a practice run
+          if [ "$RESULT" != 0 ] || [ "$SAMPLES" = "true" ] || [ "$DRAFTS" = "true" ]; then
+            python -m src.keeplog "$RUNNER_TEMP/run.log" tasks >/dev/null 2>&1 || echo "The messages could not be saved"
+          fi
+          echo "Finished ($RESULT)"
+          exit "$RESULT"
